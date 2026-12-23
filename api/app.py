@@ -42,7 +42,6 @@ def health_check():
         "api": "SnapIntel API",
         "version": "1.0.0",
         "instance_id": os.getenv("INSTANCE_ID", "local"),
-        "proxy_enabled": bool(os.getenv("WEBSHARE_PASS")),
         "docs": "/docs",
         "redoc": "/redoc",
     }

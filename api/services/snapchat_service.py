@@ -3,41 +3,49 @@ import re
 import json
 import datetime
 import hashlib
+import logging
 import os
+import threading
+import time
 import concurrent.futures
-from dotenv import load_dotenv
+from urllib.parse import quote
 
-load_dotenv()
+from api.services.page_reader import PageFormatError, to_page_props
+
+logger = logging.getLogger("uvicorn.error")
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "config.json")
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3"
-}
+HEADERS = {"User-Agent": "web-client/1.0"}
 
-SNAPCHAT_BASE_URL = "https://www.snapchat.com/add/"
-JSON_REGEX = r'<script[^>]+type="application/json"[^>]*>(.*?)</script>'
+SNAPCHAT_BASE_URL = "https://www.snapchat.com/@"
 
-# Webshare rotating proxy configuration
-PROXY_CONFIG = {
-    "host": "p.webshare.io",
-    "port": "80",
-    "username": "jdprtnas-rotate",
-    "password": os.getenv("WEBSHARE_PASS", ""),
-}
+# Repeat searches for the same account reuse the page for a few minutes.
+CACHE_SECONDS = 300
+CACHE_MAX_PROFILES = 500
+_cache = {}
+_cache_lock = threading.Lock()
 
 
-def _get_proxy_url():
-    if not PROXY_CONFIG["password"]:
+class SnapchatUnavailableError(ConnectionError):
+    """Snapchat refused the request or sent a page we cannot read (the account may well exist)."""
+
+
+def _cache_get(username):
+    with _cache_lock:
+        entry = _cache.get(username)
+        if entry and time.monotonic() - entry[0] < CACHE_SECONDS:
+            return entry[1]
+        _cache.pop(username, None)
         return None
-    return f"http://{PROXY_CONFIG['username']}:{PROXY_CONFIG['password']}@{PROXY_CONFIG['host']}:{PROXY_CONFIG['port']}"
 
 
-def _get_proxies():
-    proxy_url = _get_proxy_url()
-    if not proxy_url:
-        return None
-    return {"http": proxy_url, "https": proxy_url}
+def _cache_set(username, data):
+    with _cache_lock:
+        _cache.pop(username, None)
+        while len(_cache) >= CACHE_MAX_PROFILES:
+            _cache.pop(next(iter(_cache)))  # oldest first
+        _cache[username] = (time.monotonic(), data)
 
 
 def _load_config():
@@ -77,26 +85,38 @@ def _timestamp_to_str(ts):
 
 
 def fetch_raw_data(username: str, timeout: int = 30) -> dict:
-    """Fetch and parse the raw JSON data from a Snapchat profile page."""
-    url = SNAPCHAT_BASE_URL + username
-    proxies = _get_proxies()
+    """Fetch a Snapchat profile page and return its data.
+
+    Raises ValueError only when the account does not exist; a refusal or an unreadable
+    page raises SnapchatUnavailableError.
+    """
+    key = username.strip().lstrip("@").lower()
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+
     try:
-        response = requests.get(url, timeout=timeout, headers=HEADERS, proxies=proxies).text
+        response = requests.get(SNAPCHAT_BASE_URL + quote(key, safe=""), timeout=timeout, headers=HEADERS)
     except requests.exceptions.Timeout:
         raise TimeoutError(f"Request timed out after {timeout}s for user '{username}'")
     except requests.exceptions.RequestException as e:
         raise ConnectionError(f"Failed to fetch data for user '{username}': {str(e)}")
 
-    match = re.search(JSON_REGEX, response, re.DOTALL)
-    if not match:
-        raise ValueError(f"No JSON data found in Snapchat response for user '{username}'")
+    if response.status_code == 404:
+        raise ValueError(f"User '{username}' does not exist")
+    if response.status_code != 200:
+        logger.error("Snapchat refused the request for %s: HTTP %s", key, response.status_code)
+        raise SnapchatUnavailableError(f"Snapchat refused the request (HTTP {response.status_code})")
 
+    response.encoding = "utf-8"
     try:
-        json_data = json.loads(match.group(1))
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Failed to parse JSON data: {str(e)}")
+        data = to_page_props(response.text)
+    except PageFormatError as e:
+        logger.error("Unreadable Snapchat page for %s: %s", key, e)
+        raise SnapchatUnavailableError(f"Snapchat changed its page format: {e}")
 
-    return json_data
+    _cache_set(key, data)
+    return data
 
 
 def get_user_info(json_data: dict) -> dict:
@@ -299,8 +319,7 @@ def _process_bitmoji_version(base_url, end_url, version, timeout):
     try:
         final_url = "-".join(["_".join([base_url, str(version)]), end_url])
         md5_hash = hashlib.md5()
-        proxies = _get_proxies()
-        response = requests.get(final_url, timeout=timeout, headers=HEADERS, proxies=proxies)
+        response = requests.get(final_url, timeout=timeout, headers=HEADERS)
         for data in response.iter_content(8192):
             md5_hash.update(data)
         return md5_hash.hexdigest()
@@ -352,6 +371,9 @@ def get_stats(json_data: dict) -> dict:
     )
     total_minutes = int(total_spotlight_duration_ms / 1000 // 60)
     total_seconds = int(total_spotlight_duration_ms / 1000 % 60)
+    spotlight_duration = f"{total_minutes}m{total_seconds}s"
+    if spotlight_data["spotlights"] and not total_spotlight_duration_ms:
+        spotlight_duration = "N/A"  # Snapchat no longer publishes video lengths
 
     return {
         "total_stories": len(stories),
@@ -359,7 +381,7 @@ def get_stats(json_data: dict) -> dict:
         "total_highlight_snaps": total_highlight_snaps,
         "total_spotlights": len(spotlight_data["spotlights"]),
         "total_spotlight_snaps": total_spotlight_snaps,
-        "total_spotlight_duration": f"{total_minutes}m{total_seconds}s",
+        "total_spotlight_duration": spotlight_duration,
         "total_spotlight_duration_ms": total_spotlight_duration_ms,
         "total_spotlight_engagement": spotlight_data["total_engagement"],
         "total_lenses": len(lenses),

@@ -67,7 +67,6 @@ cd SnapIntel
 
 # 2. Configure environment
 cp .env.example .env
-# Edit .env and set your WEBSHARE_PASS
 
 # 3. Install API dependencies
 pip install -r requirements-api.txt
@@ -81,12 +80,11 @@ open http://127.0.0.1:8000/docs
 
 ### Docker Setup (Horizontally Scaled)
 
-The Docker Compose setup runs **3 API server instances** behind an **nginx load balancer** for high throughput. Each instance uses Webshare rotating proxies to avoid IP throttling.
+The Docker Compose setup runs **3 API server instances** behind an **nginx load balancer** for high throughput.
 
 ```bash
 # 1. Configure environment
 cp .env.example .env
-# Edit .env and set your WEBSHARE_PASS
 
 # 2. Build and run (3 instances + nginx load balancer)
 docker-compose up --build -d
@@ -121,12 +119,12 @@ docker-compose down
      │  :8000       │ │  :8000       │ │  :8000       │
      └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
             │                │                │
-            └────────┬───────┘────────┬───────┘
-                     ▼                ▼
-            ┌──────────────┐  ┌─────────────┐
-            │  Webshare    │  │  Snapchat   │
-            │  Proxy Pool  │──│  Servers    │
-            └──────────────┘  └─────────────┘
+            └────────────────┼────────────────┘
+                             ▼
+                      ┌─────────────┐
+                      │  Snapchat   │
+                      │  Servers    │
+                      └─────────────┘
 ```
 
 **Scaling up/down:** To change the number of instances, edit `docker-compose.yml` — duplicate or remove `snapintel-api-N` services and update the `upstream` block in `nginx.conf`.
@@ -135,31 +133,18 @@ docker-compose down
 
 | Variable           | Default | Description                                    |
 | ------------------ | ------- | ---------------------------------------------- |
-| `WEBSHARE_PASS`    | —       | **Required.** Webshare proxy password          |
 | `PYTHONUNBUFFERED` | `1`     | Ensures real-time log output                   |
 | `INSTANCE_ID`      | `local` | Server instance identifier (set per container) |
 
-### Proxy Configuration
+### Requests to Snapchat
 
-All outbound requests to Snapchat are routed through **Webshare rotating proxies** to avoid IP-based rate limiting.
+Each instance keeps a profile in memory for 5 minutes (`CACHE_SECONDS` in `api/services/snapchat_service.py`).
 
-| Property     | Value                         |
-| ------------ | ----------------------------- |
-| **Provider** | Webshare                      |
-| **Host**     | `p.webshare.io`               |
-| **Port**     | `80`                          |
-| **Username** | `jdprtnas-rotate`             |
-| **Mode**     | Rotating (new IP per request) |
-
-The proxy password is loaded from the `WEBSHARE_PASS` environment variable (set in `.env`). If `WEBSHARE_PASS` is not set, requests will be made directly without a proxy.
-
-**`.env` file:**
-
-```bash
-WEBSHARE_PASS=your_webshare_password_here
-```
-
-**`.env.example`** is provided as a template — copy it to `.env` and fill in your credentials.
+| Status | Meaning                                                                   |
+| ------ | ------------------------------------------------------------------------- |
+| `404`  | The account does not exist                                                |
+| `502`  | Snapchat refused the request, changed its page format or was unreachable  |
+| `504`  | Snapchat did not answer in time                                           |
 
 ---
 
@@ -936,7 +921,7 @@ This API scrapes public Snapchat profile pages. Snapchat may throttle or block e
 
 **Built-in mitigation:**
 
-- All requests are routed through **Webshare rotating proxies** — each request gets a different IP
+- Profiles are cached for 5 minutes per instance
 - The Docker setup runs **3 parallel API instances** behind nginx for high throughput
 
 **Additional recommendations:**

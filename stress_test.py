@@ -80,7 +80,7 @@ async def run_stress_test():
             async with session.get(BASE_URL + "/", timeout=aiohttp.ClientTimeout(total=10)) as resp:
                 if resp.status == 200:
                     data = await resp.json()
-                    print(f"  \u2705 API is up | instance: {data.get('instance_id', '?')} | proxy: {data.get('proxy_enabled', '?')}")
+                    print(f"  \u2705 API is up | instance: {data.get('instance_id', '?')}")
                 else:
                     print(f"  \u274c API returned {resp.status}")
                     return
