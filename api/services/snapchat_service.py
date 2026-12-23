@@ -129,15 +129,18 @@ def get_user_info(json_data: dict) -> dict:
     if not page_title:
         return {"error": "User does not exist"}
 
-    is_private = page_type != 18
+    has_content = page_type == 18
+    # A public account whose content Snapchat doesn't show: not private, but nothing to read either.
+    content_hidden = not has_content and _get_value(json_data, paths, "contentHidden") is True
 
     result = {
         "page_title": page_title,
         "page_description": _get_value(json_data, paths, "pageDescription"),
-        "is_private": is_private,
+        "is_private": not has_content and not content_hidden,
+        "content_hidden": content_hidden,
     }
 
-    if not is_private:
+    if has_content:
         username = _get_value(json_data, paths, "username")
         badge_val = _get_value(json_data, paths, "badge")
         badge_map = {1: "Creator", 3: "Public Figure"}
@@ -434,9 +437,10 @@ def get_all(username: str, timeout: int = 30, threads: int = 10) -> dict:
         "user_info": user_info,
     }
 
-    if user_info.get("is_private"):
+    if user_info.get("is_private") or user_info.get("content_hidden"):
         result["bitmojis"] = get_bitmojis(json_data, timeout, threads)
-        result["note"] = "User is private. Only bitmoji data is available."
+        reason = "User is private." if user_info.get("is_private") else "Snapchat shows no public content for this user."
+        result["note"] = f"{reason} Only bitmoji data is available."
     else:
         result["stories"] = get_stories(json_data)
         result["curated_highlights"] = get_curated_highlights(json_data)

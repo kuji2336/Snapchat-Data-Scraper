@@ -6,6 +6,7 @@ class UserInfo(BaseModel):
     page_title: Optional[str] = Field(None, description="Page title from Snapchat profile")
     page_description: Optional[str] = Field(None, description="Page meta description")
     is_private: bool = Field(..., description="Whether the profile is private")
+    content_hidden: bool = Field(False, description="Public account, but Snapchat shows none of its content")
     username: Optional[str] = Field(None, description="Snapchat username")
     badge: Optional[str] = Field(None, description="Badge type: Creator, Public Figure, or None")
     profile_picture_url: Optional[str] = Field(None, description="Profile picture URL (640px)")

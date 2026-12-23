@@ -1,6 +1,7 @@
 {
     "json_data_paths": {
         "pageType": "props.pageProps.pageMetadata.pageType",
+        "contentHidden": "props.pageProps.pageMetadata.contentHidden",
         "pageTitle": "props.pageProps.pageMetadata.pageTitle",
         "pageDescription": "props.pageProps.pageMetadata.pageDescription.value",
         "username": "props.pageProps.userProfile.publicProfileInfo.username",

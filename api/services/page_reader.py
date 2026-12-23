@@ -150,7 +150,9 @@ def to_page_props(page_html: str) -> dict:
     }
     profile = view.get("publicProfile")
     if not isinstance(profile, dict):
-        # Personal account: Snapchat only shows the username and an add-friend code.
+        # Snapchat only shows the username and an add-friend code. That is the page of a personal
+        # account ("simplified"), but also of public accounts whose content it doesn't show.
+        page_props["pageMetadata"]["contentHidden"] = view.get("variant") == "public"
         page_props["userProfile"] = {"userInfo": {"username": view.get("username")}}
         return {"props": {"pageProps": page_props}}
 

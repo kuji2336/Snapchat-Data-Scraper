@@ -222,6 +222,13 @@ All errors return a consistent JSON structure:
 }
 ```
 
+**Public user whose content Snapchat doesn't show (403, with the header `X-Lookup-Reason: content_hidden`):**
+```json
+{
+  "detail": "Snapchat shows no public content for this user. Stories are not available."
+}
+```
+
 **Timeout (504):**
 
 ```json
@@ -332,6 +339,7 @@ curl "http://localhost:8000/api/v1/user/realmadrid"
 | `page_title`             | string  | Snapchat page title                                     |
 | `page_description`       | string  | Meta description from profile page                      |
 | `is_private`             | boolean | `true` if account is private, `false` if public         |
+| `content_hidden`         | boolean | `true` if the account is public but Snapchat shows none of its content |
 | `username`               | string  | Snapchat username                                       |
 | `badge`                  | string  | Badge type: `"Creator"`, `"Public Figure"`, or `"None"` |
 | `profile_picture_url`    | string  | Profile picture URL (640px, public only)                |

@@ -27,6 +27,18 @@ def _fetch_data(username: str, timeout: int):
         raise HTTPException(status_code=404, detail=str(e))
 
 
+def _require_content(user_info: dict, unavailable: str):
+    """Answer 403 when there is nothing to read; the header tells a hidden profile from a private one."""
+    if user_info.get("is_private"):
+        raise HTTPException(status_code=403, detail=f"User is private. {unavailable}")
+    if user_info.get("content_hidden"):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Snapchat shows no public content for this user. {unavailable}",
+            headers={"X-Lookup-Reason": "content_hidden"},
+        )
+
+
 @router.get(
     "/{username}",
     response_model=UserInfoResponse,
@@ -60,8 +72,7 @@ def get_stories(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if user_info.get("is_private"):
-        raise HTTPException(status_code=403, detail="User is private. Stories are not available.")
+    _require_content(user_info, "Stories are not available.")
     stories = snapchat_service.get_stories(json_data)
     return {"username": username, "user_info": user_info, "total_stories": len(stories), "stories": stories}
 
@@ -81,8 +92,7 @@ def get_highlights(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if user_info.get("is_private"):
-        raise HTTPException(status_code=403, detail="User is private. Highlights are not available.")
+    _require_content(user_info, "Highlights are not available.")
     highlights = snapchat_service.get_curated_highlights(json_data)
     return {"username": username, "user_info": user_info, "total_highlights": len(highlights), "highlights": highlights}
 
@@ -102,8 +112,7 @@ def get_spotlights(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if user_info.get("is_private"):
-        raise HTTPException(status_code=403, detail="User is private. Spotlights are not available.")
+    _require_content(user_info, "Spotlights are not available.")
     spotlight_data = snapchat_service.get_spotlights(json_data)
     return {
         "username": username,
@@ -130,8 +139,7 @@ def get_lenses(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if user_info.get("is_private"):
-        raise HTTPException(status_code=403, detail="User is private. Lenses are not available.")
+    _require_content(user_info, "Lenses are not available.")
     lenses = snapchat_service.get_lenses(json_data)
     return {"username": username, "user_info": user_info, "total_lenses": len(lenses), "lenses": lenses}
 
@@ -152,7 +160,7 @@ def get_bitmojis(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if not user_info.get("is_private"):
+    if not (user_info.get("is_private") or user_info.get("content_hidden")):
         raise HTTPException(status_code=400, detail="Bitmoji endpoint is only available for private users.")
     bitmojis = snapchat_service.get_bitmojis(json_data, timeout, threads)
     return {"username": username, "user_info": user_info, "total_bitmojis": len(bitmojis), "bitmoji_hashes": bitmojis}
@@ -173,8 +181,7 @@ def get_stats(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if user_info.get("is_private"):
-        raise HTTPException(status_code=403, detail="User is private. Stats are not available.")
+    _require_content(user_info, "Stats are not available.")
     stats = snapchat_service.get_stats(json_data)
     return {"username": username, "user_info": user_info, "stats": stats}
 
@@ -194,8 +201,7 @@ def get_heatmap(
     user_info = snapchat_service.get_user_info(json_data)
     if user_info.get("error"):
         raise HTTPException(status_code=404, detail=user_info["error"])
-    if user_info.get("is_private"):
-        raise HTTPException(status_code=403, detail="User is private. Heatmap data is not available.")
+    _require_content(user_info, "Heatmap data is not available.")
     heatmap_data = snapchat_service.get_heatmap_data(json_data)
     return {"username": username, "user_info": user_info, "heatmap_data": heatmap_data}
 
